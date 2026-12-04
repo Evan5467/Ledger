@@ -20,3 +20,15 @@
 
 ## Reporting a problem
 Open a private security advisory under the repo's **Security** tab.
+
+## Backups and imports
+- **Encrypted backups (.lbk):** passphrase → PBKDF2-SHA256 (310,000 rounds) → AES-256-GCM. If you forget the passphrase, nobody can recover the file — not even the developer.
+- **Importing is checked first:** files over 5 MB or with over 20,000 records are refused; every record is validated, duplicates skipped, and you confirm before anything is added. "Check a backup file" does a dry run and changes nothing.
+- Stored data is validated on every start; unreadable records are set aside (not deleted) and you are told.
+
+## Voice, receipt photos and untrusted text
+The app uses no AI service that can take actions. Spoken words and receipt text are treated as untrusted data: they are only parsed into amount/date/category, shown to you for review, escaped when displayed, and saved only after you tap ✓ / Add.
+
+## If something goes wrong
+1. Keep your latest backup. 2. Report it (below). 3. A fixed version is published through the Build Android APK workflow; install it over the old app.
+

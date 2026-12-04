@@ -16,7 +16,7 @@ A private, fast expense tracker for everyday spending in rupees. Log what you sp
 - **App lock**: fingerprint / face unlock, PIN or pattern.
 - **Three designs**, chosen in the settings sheet (the sliders icon): **Atelier** (ivory and ink, the default), **Graphite** (charcoal and sage) and **Porcelain** (cool white and navy). Quiet, typographic, hairlines instead of boxes, with serif numerals. Plus six colour themes: Classic Paper, Midnight Gold, Emerald Luxe, Royal Sapphire, Rose Noir, Ivory & Gold.
 - **Works offline** once opened, and installs like an app.
-- **Backups**: one tap to download everything as JSON; import skips anything already present, so restoring twice is safe.
+- **Backups**: one tap to download everything as JSON, or as a passphrase-encrypted `.lbk` file. Importing checks the file, shows what it will add and asks you first; "Check a backup file" changes nothing. Restoring twice is safe.
 
 ## Where your data is stored
 
@@ -96,7 +96,7 @@ docs/                 screenshots
 
 ## Importing data
 
-**Export tab → Import entries** accepts a Ledger JSON file: either a backup, an export of one period, or a hand-made file shaped like
+**Export tab → Import entries** (also accepts encrypted `.lbk` backups) accepts a Ledger JSON file: either a backup, an export of one period, or a hand-made file shaped like
 
 ```json
 { "entries": [ { "date": "2026-10-27", "amount": 80, "note": "Eggs", "category": "food", "payment": "cash" } ],
@@ -131,3 +131,6 @@ If the key is ever lost, export a JSON backup, uninstall, install the new APK, i
 ## Security
 
 See [SECURITY.md](SECURITY.md). Also turn on, in the repo **Settings → Code security**: *Dependabot alerts*, *Secret scanning* and *Push protection*.
+
+## Backups and exports
+In the Android app, **Back up** and **Download** save the file straight into the phone's `Documents/Ledger` folder. If the phone refuses that, the app falls back to the share sheet so you can pick a place. **Share** always opens the share sheet.
