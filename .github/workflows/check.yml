@@ -20,6 +20,13 @@ jobs:
           if grep -nE '<script(\s[^>]*)?>' www/index.html | grep -v 'src='; then echo "::error::inline <script> found"; exit 1; fi
           if grep -nEi '\son[a-z]+\s*=\s*["'"'"']' www/index.html; then echo "::error::inline event handler found"; exit 1; fi
           if grep -nE '\beval\(|new Function\(' www/*.js | grep -v pdf-lib; then echo "::error::eval found"; exit 1; fi
+      - name: No console output or source maps in production files
+        run: |
+          if grep -nE '\bconsole\.(log|error|warn|debug)\(' www/app.js www/storage.js www/boot.js www/themes.js; then echo "::error::console output found"; exit 1; fi
+          if find www -name '*.map' | grep .; then echo "::error::source map found"; exit 1; fi
+      - name: Dependency audit (informational)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
   no-secrets:
     runs-on: ubuntu-latest
     steps:
@@ -29,6 +36,6 @@ jobs:
         run: |
           bad=$(git ls-files | grep -Ei '\.(jks|keystore|p12|pfx|pem|key|p8|b64)$|(^|/)(key|keystore)\.properties$|(^|/)\.env' || true)
           if [ -n "$bad" ]; then echo "::error::Secret-looking files are committed:"; echo "$bad"; exit 1; fi
-          hits=$(git grep -nEI 'BEGIN ([A-Z]+ )?PRIVATE KEY|storePassword|keyPassword|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}' -- . ':!.github' ':!SECURITY.md' ':!README.md' || true)
+          hits=$(git grep -nEI 'BEGIN ([A-Z]+ )?PRIVATE KEY|storePassword|keyPassword|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|AQ\.[A-Za-z0-9_-]{30,}' -- . ':!.github' ':!SECURITY.md' ':!README.md' || true)
           if [ -n "$hits" ]; then echo "::error::Possible secret in code:"; echo "$hits"; exit 1; fi
           echo "clean"
