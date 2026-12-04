@@ -1,6 +1,11 @@
 /* Theme list + applier. Loaded in <head>; the choice itself is saved by the app in its data store. */
 window.LedgerThemes = (function(){
   var LIST = [
+    {id:'editorial', group:'Interface styles', design:'refined', name:'Editorial & Swiss', desc:'White grid, black type, one red', bg:'#FFFFFF', sw:['#FFFFFF','#111111','#D7261E'], meta:'#FFFFFF'},
+    {id:'tactile', group:'Interface styles', design:'refined', name:'Tactile Utility', desc:'Craft-tool surfaces, mono figures', bg:'#E7E5DF', sw:['#F7F6F2','#232321','#1F7A5C'], meta:'#E7E5DF'},
+    {id:'calm', group:'Interface styles', design:'refined', name:'Calm Minimal', desc:'Warm stone, soft sage', bg:'#F1EDE5', sw:['#F8F5EE','#2C2925','#58785A'], meta:'#F1EDE5'},
+    {id:'dense', group:'Interface styles', design:'refined', name:'High-Density FinTech', desc:'Dark, tabular, compact rows', bg:'#0C0F13', sw:['#141920','#E7EAEE','#35C28B'], meta:'#0C0F13'},
+    {id:'brutal', group:'Interface styles', design:'refined', name:'Neo-Brutalist', desc:'Hard edges, black rules, yellow', bg:'#F1EEE4', sw:['#FFFFFF','#000000','#FFD60A'], meta:'#F1EEE4'},
     {id:'atelier', group:'Designs', design:'refined', name:'Atelier', desc:'Ivory, ink and terracotta', bg:'#F4F1EA', sw:['#FBF9F4','#1D1B16','#9A4A32'], meta:'#F4F1EA'},
     {id:'graphite', group:'Designs', design:'refined', name:'Graphite', desc:'Charcoal with sage', bg:'#0F1012', sw:['#17181B','#ECE9E1','#A9C1A8'], meta:'#0F1012'},
     {id:'porcelain', group:'Designs', design:'refined', name:'Porcelain', desc:'Cool white, deep navy', bg:'#EDF0F3', sw:['#FFFFFF','#0F1B2D','#1F6F78'], meta:'#EDF0F3'},

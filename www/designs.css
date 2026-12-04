@@ -150,3 +150,204 @@ html[data-design="refined"] #editAmountInput{ flex:1; min-width:0; border:none; 
 html[data-design="refined"] #editNoteInput{ width:100%; border:none; border-bottom:1px solid var(--paper-line); background:transparent; outline:none; font-size:16px; padding:10px 0; color:var(--ink-brown); border-radius:0; }
 html[data-design="refined"] #editDateInput{ border:1px solid var(--paper-line); border-radius:999px; background:transparent; color:var(--ink-brown); padding:8px 14px; font-size:13px; outline:none; }
 html[data-design="refined"] .big-amount::placeholder, html[data-design="refined"] #editAmountInput::placeholder{ color:var(--paper-line); }
+
+
+/* ===================================================================
+   Interface styles (pick one in Settings). Each uses two fonts (Inter + mono, or Inter + Lora),
+   one accent colour, hairline or hard borders, no gradients, no glass.
+   Shared base is the "refined" structure above; these override palette + structure.
+   =================================================================== */
+html[data-design="refined"]{ --mono:'LedgerMono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace; }
+.voice-sheet textarea{ background:var(--field,transparent); }
+
+/* ---------- 1. Editorial & Swiss Typographic ---------- */
+html[data-theme="editorial"]{
+  --ink:#FFFFFF; --paper:#FFFFFF; --paper-2:#FFFFFF; --paper-line:#C9C9C9; --paper-line-soft:#E4E4E4; --rule-red:#D7261E;
+  --ledger-green:#111111; --ochre:#D7261E; --ink-brown:#111111; --muted:#6A6A6A; --chip:transparent; --chip-sel:transparent;
+  --sub:#6A6A6A; --ph:#ABABAB; --field:#FFFFFF; --soft:#2B2B2B; --nav-bg:#FFFFFF; --nav-icon:#8C8C8C; --on-ink:#111111;
+  --on-accent:#FFFFFF; --btn-bg:#111111; --sel-bg:#111111; --sel-fg:#FFFFFF; --sel-bd:#111111; --kp-bg:rgba(0,0,0,.04);
+  --kp-bd:rgba(0,0,0,.2); --kp-on:rgba(0,0,0,.12); --lock-ring:#ABABAB; --toggle-off:#C9C9C9; --banner-bg:#F2F2F2; --scheme:light; --danger-text:#fff;
+}
+html[data-theme="editorial"] .card{ border-top:1px solid #111; padding:16px 0; }
+html[data-theme="editorial"] .tape-amount{ font-family:var(--sans); font-weight:600; font-size:40px; letter-spacing:-0.045em; line-height:1; }
+html[data-theme="editorial"] #amountInput, html[data-theme="editorial"] .big-amount, html[data-theme="editorial"] #editAmountInput{ font-family:var(--sans); font-weight:600; letter-spacing:-0.045em; }
+html[data-theme="editorial"] .balance-row b{ font-family:var(--sans); font-weight:600; }
+html[data-theme="editorial"] .tape-label, html[data-theme="editorial"] .section-label, html[data-theme="editorial"] .entry-cat, html[data-theme="editorial"] .day-total, html[data-theme="editorial"] nav.bottomnav button span{ font-family:var(--mono); font-size:10px; letter-spacing:.1em; font-weight:400; text-transform:uppercase; }
+html[data-theme="editorial"] .day-heading{ font-family:var(--sans); font-style:normal; font-weight:600; font-size:20px; letter-spacing:-0.02em; padding:26px 0 8px; border-bottom:2px solid #111; }
+html[data-theme="editorial"] .day-block > .card{ border-top:none; }
+html[data-theme="editorial"] .entry-amount{ font-weight:600; }
+html[data-theme="editorial"] .cat-pill, html[data-theme="editorial"] .pay-pill, html[data-theme="editorial"] .date-quick,
+html[data-theme="editorial"] #entryDateInput, html[data-theme="editorial"] .date-input, html[data-theme="editorial"] .search-wrap, html[data-theme="editorial"] select, html[data-theme="editorial"] .btn,
+html[data-theme="editorial"] .modal-sheet, html[data-theme="editorial"] .confirm-card, html[data-theme="editorial"] .backup-banner, html[data-theme="editorial"] .theme-card, html[data-theme="editorial"] .copied-toast, html[data-theme="editorial"] .voice-sheet textarea{ border-radius:0; }
+html[data-theme="editorial"] .cat-pill, html[data-theme="editorial"] .pay-pill, html[data-theme="editorial"] .date-quick{ border-color:#C9C9C9; padding:8px 12px; }
+html[data-theme="editorial"] .cat-pill.selected, html[data-theme="editorial"] .pay-pill.selected, html[data-theme="editorial"] .date-quick.selected{ border-color:#111; }
+html[data-theme="editorial"] .btn-primary{ background:#111; }
+html[data-theme="editorial"] .btn-danger{ background:#D7261E; color:#fff; }
+html[data-theme="editorial"] nav.bottomnav{ border-top:2px solid #111; }
+html[data-theme="editorial"] nav.bottomnav button.active::before{ background:#D7261E; height:3px; width:100%; left:0; margin-left:0; top:-2px; }
+html[data-theme="editorial"] .modal-title{ font-family:var(--sans); font-weight:600; font-size:24px; letter-spacing:-0.03em; }
+html[data-theme="editorial"] .modal-sheet{ box-shadow:none; border-top:2px solid #111; }
+html[data-theme="editorial"] .empty{ font-family:var(--mono); font-style:normal; font-size:12px; letter-spacing:.04em; }
+html[data-theme="editorial"] header.topbar .sub{ font-family:var(--mono); font-style:normal; font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
+html[data-theme="editorial"] .voice-mic, html[data-theme="editorial"] .voice-round{ border-radius:0; }
+html[data-theme="editorial"] .voice-ok{ background:#111; }
+
+/* ---------- 2. Tactile Utility / Craft SaaS ---------- */
+html[data-theme="tactile"]{
+  --ink:#E7E5DF; --paper:#F7F6F2; --paper-2:#F7F6F2; --paper-line:#D2CEC4; --paper-line-soft:#E3E0D8; --rule-red:#B8432F;
+  --ledger-green:#1F7A5C; --ochre:#1F7A5C; --ink-brown:#232321; --muted:#77746B; --chip:transparent; --chip-sel:transparent;
+  --sub:#77746B; --ph:#A5A196; --field:#FFFFFF; --soft:#47453F; --nav-bg:#F7F6F2; --nav-icon:#8B887D; --on-ink:#232321;
+  --on-accent:#FFFFFF; --btn-bg:#2A2A27; --sel-bg:#DDEBE4; --sel-fg:#12563F; --sel-bd:#1F7A5C; --kp-bg:rgba(0,0,0,.04);
+  --kp-bd:rgba(0,0,0,.16); --kp-on:rgba(0,0,0,.1); --lock-ring:#A5A196; --toggle-off:#CFCBC0; --banner-bg:#E6EFE9; --scheme:light; --danger-text:#fff;
+}
+html[data-theme="tactile"] .card{ background:var(--paper); border:1px solid var(--paper-line); border-radius:10px; padding:14px 16px; margin-bottom:10px; box-shadow:inset 0 1px 0 #fff, 0 1px 2px rgba(35,35,33,.07); }
+html[data-theme="tactile"] .view > .card:first-child, html[data-theme="tactile"] .view > .backup-banner + .card{ border-top:1px solid var(--paper-line); }
+html[data-theme="tactile"] .tape-amount, html[data-theme="tactile"] #amountInput, html[data-theme="tactile"] .big-amount, html[data-theme="tactile"] #editAmountInput, html[data-theme="tactile"] .balance-row b, html[data-theme="tactile"] .entry-amount, html[data-theme="tactile"] .day-total{ font-family:var(--mono); letter-spacing:-0.02em; }
+html[data-theme="tactile"] .tape-amount{ font-size:26px; font-weight:600; }
+html[data-theme="tactile"] #amountInput, html[data-theme="tactile"] .big-amount, html[data-theme="tactile"] #editAmountInput{ font-size:34px; font-weight:500; }
+html[data-theme="tactile"] .entry-amount{ font-size:14px; font-weight:600; }
+html[data-theme="tactile"] .section-label, html[data-theme="tactile"] .tape-label{ font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; font-weight:600; }
+html[data-theme="tactile"] .entry-cat{ font-family:var(--mono); font-size:10.5px; letter-spacing:.02em; }
+html[data-theme="tactile"] .day-heading{ font-family:var(--sans); font-style:normal; font-weight:600; font-size:13px; padding:16px 2px 6px; }
+html[data-theme="tactile"] .day-block > .card{ border-top:1px solid var(--paper-line); padding:0 14px !important; }
+html[data-theme="tactile"] .entry-row{ padding:11px 0; }
+html[data-theme="tactile"] .cat-pill, html[data-theme="tactile"] .pay-pill, html[data-theme="tactile"] .date-quick{ border-radius:7px; padding:7px 11px; background:#fff; box-shadow:0 1px 0 rgba(35,35,33,.08); }
+html[data-theme="tactile"] .cat-pill.selected, html[data-theme="tactile"] .pay-pill.selected, html[data-theme="tactile"] .date-quick.selected{ box-shadow:inset 0 1px 2px rgba(18,86,63,.18); }
+html[data-theme="tactile"] #entryDateInput, html[data-theme="tactile"] .date-input, html[data-theme="tactile"] .search-wrap, html[data-theme="tactile"] select{ border-radius:7px; background:#fff; }
+html[data-theme="tactile"] .btn{ border-radius:8px; padding:13px; box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 1px 0 rgba(0,0,0,.45); }
+html[data-theme="tactile"] .btn-outline{ background:#fff; box-shadow:0 1px 0 rgba(35,35,33,.1); }
+html[data-theme="tactile"] .btn:active{ transform:translateY(1px); box-shadow:none; opacity:1; }
+html[data-theme="tactile"] .btn-danger{ background:#B8432F; color:#fff; }
+html[data-theme="tactile"] nav.bottomnav{ border-top:1px solid var(--paper-line); }
+html[data-theme="tactile"] nav.bottomnav button.active{ color:#1F7A5C; }
+html[data-theme="tactile"] nav.bottomnav button.active::before{ background:#1F7A5C; }
+html[data-theme="tactile"] .modal-sheet{ border-radius:14px 14px 0 0; }
+html[data-theme="tactile"] .modal-title{ font-family:var(--sans); font-size:18px; font-weight:600; letter-spacing:-0.01em; }
+html[data-theme="tactile"] .toggle-switch.on{ background:#1F7A5C; }
+html[data-theme="tactile"] .empty{ font-family:var(--sans); font-style:normal; font-size:13px; border:1px dashed var(--paper-line); border-radius:10px; }
+html[data-theme="tactile"] header.topbar .sub{ font-family:var(--mono); font-style:normal; font-size:11px; }
+
+/* ---------- 3. Calm Minimalism / Warm Neutral ---------- */
+html[data-theme="calm"]{
+  --ink:#F1EDE5; --paper:#F8F5EE; --paper-2:#F8F5EE; --paper-line:#E0D9CB; --paper-line-soft:#EAE4D8; --rule-red:#B0583F;
+  --ledger-green:#58785A; --ochre:#58785A; --ink-brown:#2C2925; --muted:#8B8577; --chip:transparent; --chip-sel:transparent;
+  --sub:#8B8577; --ph:#B9B2A3; --field:#FBF9F4; --soft:#4F4A42; --nav-bg:#F1EDE5; --nav-icon:#A29B8C; --on-ink:#2C2925;
+  --on-accent:#FBF9F4; --btn-bg:#58785A; --sel-bg:#E4EBDF; --sel-fg:#3C573D; --sel-bd:#58785A; --kp-bg:rgba(44,41,37,.04);
+  --kp-bd:rgba(44,41,37,.14); --kp-on:rgba(44,41,37,.09); --lock-ring:#B9B2A3; --toggle-off:#D8D1C2; --banner-bg:#E9EEE3; --scheme:light; --danger-text:#fff;
+}
+html[data-theme="calm"] .card{ background:var(--paper); border:none; border-radius:20px; padding:22px; margin-bottom:14px; }
+html[data-theme="calm"] .view > .card:first-child, html[data-theme="calm"] .view > .backup-banner + .card{ border-top:none; }
+html[data-theme="calm"] main{ padding-left:18px; padding-right:18px; }
+html[data-theme="calm"] .tape-amount{ font-family:var(--sans); font-weight:500; font-size:30px; letter-spacing:-0.025em; }
+html[data-theme="calm"] #amountInput, html[data-theme="calm"] .big-amount, html[data-theme="calm"] #editAmountInput{ font-family:var(--sans); font-weight:500; letter-spacing:-0.03em; }
+html[data-theme="calm"] .balance-row b{ font-family:var(--sans); font-weight:500; }
+html[data-theme="calm"] .section-label, html[data-theme="calm"] .tape-label{ font-size:11px; letter-spacing:.08em; font-weight:500; text-transform:none; }
+html[data-theme="calm"] .cat-pill, html[data-theme="calm"] .pay-pill, html[data-theme="calm"] .date-quick{ border:none; background:#EFEAE0; border-radius:14px; padding:9px 15px; }
+html[data-theme="calm"] .cat-pill.selected, html[data-theme="calm"] .pay-pill.selected, html[data-theme="calm"] .date-quick.selected{ background:var(--sel-bg); }
+html[data-theme="calm"] #entryDateInput, html[data-theme="calm"] .date-input, html[data-theme="calm"] .search-wrap, html[data-theme="calm"] select{ border:none; background:#EFEAE0; border-radius:14px; }
+html[data-theme="calm"] .btn{ border-radius:16px; padding:16px; }
+html[data-theme="calm"] .btn-outline{ border:none; background:#EFEAE0; }
+html[data-theme="calm"] #voiceBtn{ border:none; background:#EFEAE0; }
+html[data-theme="calm"] .btn-danger{ background:#B0583F; color:#fff; }
+html[data-theme="calm"] .day-block > .card{ border-top:none; padding:6px 18px !important; }
+html[data-theme="calm"] .day-heading{ padding:20px 6px 8px; font-size:16px; }
+html[data-theme="calm"] .entry-row{ padding:16px 0; }
+html[data-theme="calm"] nav.bottomnav{ border-top:none; }
+html[data-theme="calm"] nav.bottomnav button.active::before{ display:none; }
+html[data-theme="calm"] nav.bottomnav button.active{ color:#58785A; }
+html[data-theme="calm"] nav.bottomnav button span{ text-transform:none; letter-spacing:.01em; font-size:11px; }
+html[data-theme="calm"] .modal-sheet{ border-radius:26px 26px 0 0; }
+html[data-theme="calm"] .toggle-switch.on{ background:#58785A; }
+html[data-theme="calm"] .empty{ font-size:15px; }
+
+/* ---------- 4. High-Density Operational / FinTech (dark) ---------- */
+html[data-theme="dense"]{
+  --ink:#0C0F13; --paper:#141920; --paper-2:#141920; --paper-line:#262E39; --paper-line-soft:#1D242D; --rule-red:#E5675B;
+  --ledger-green:#35C28B; --ochre:#35C28B; --ink-brown:#E7EAEE; --muted:#8892A0; --chip:transparent; --chip-sel:transparent;
+  --sub:#8892A0; --ph:#566070; --field:#10141A; --soft:#B8C0CB; --nav-bg:#0C0F13; --nav-icon:#667283; --on-ink:#E7EAEE;
+  --on-accent:#08110D; --btn-bg:#35C28B; --sel-bg:rgba(53,194,139,.14); --sel-fg:#8FE3BE; --sel-bd:#35C28B; --kp-bg:rgba(255,255,255,.05);
+  --kp-bd:rgba(255,255,255,.18); --kp-on:rgba(255,255,255,.12); --lock-ring:#566070; --toggle-off:#2F3845; --banner-bg:#12241D; --scheme:dark; --danger-text:#0C0F13;
+}
+html[data-theme="dense"] body{ font-size:13px; }
+html[data-theme="dense"] main{ padding-left:12px; padding-right:12px; }
+html[data-theme="dense"] .card{ background:var(--paper); border:1px solid var(--paper-line); border-radius:6px; padding:12px 14px; margin-bottom:8px; }
+html[data-theme="dense"] .view > .card:first-child, html[data-theme="dense"] .view > .backup-banner + .card{ border-top:1px solid var(--paper-line); }
+html[data-theme="dense"] .tape-amount, html[data-theme="dense"] #amountInput, html[data-theme="dense"] .big-amount, html[data-theme="dense"] #editAmountInput, html[data-theme="dense"] .balance-row b, html[data-theme="dense"] .entry-amount, html[data-theme="dense"] .day-total, html[data-theme="dense"] .export-row .val{ font-family:var(--mono); letter-spacing:-0.03em; font-variant-numeric:tabular-nums; }
+html[data-theme="dense"] .tape-amount{ font-size:22px; font-weight:700; }
+html[data-theme="dense"] #amountInput, html[data-theme="dense"] .big-amount, html[data-theme="dense"] #editAmountInput{ font-size:30px; font-weight:700; }
+html[data-theme="dense"] .entry-amount{ font-size:13px; font-weight:700; }
+html[data-theme="dense"] .section-label, html[data-theme="dense"] .tape-label, html[data-theme="dense"] .entry-cat{ font-family:var(--mono); font-size:9.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:400; }
+html[data-theme="dense"] .section-label{ margin:14px 0 6px; }
+html[data-theme="dense"] .day-heading{ font-family:var(--mono); font-style:normal; font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; font-weight:700; padding:12px 8px 6px; color:var(--muted); }
+html[data-theme="dense"] .day-total{ font-size:11px; color:var(--ink-brown); }
+html[data-theme="dense"] .day-block > .card{ border-top:1px solid var(--paper-line); padding:0 12px !important; }
+html[data-theme="dense"] .entry-row{ padding:8px 0; gap:9px; }
+html[data-theme="dense"] .entry-note{ font-size:13px; }
+html[data-theme="dense"] .entry-icon svg{ width:15px; height:15px; }
+html[data-theme="dense"] .cat-pill, html[data-theme="dense"] .pay-pill, html[data-theme="dense"] .date-quick{ border-radius:4px; padding:6px 9px; font-size:12px; }
+html[data-theme="dense"] #entryDateInput, html[data-theme="dense"] .date-input, html[data-theme="dense"] .search-wrap, html[data-theme="dense"] select{ border-radius:5px; background:var(--field); font-size:12.5px; }
+html[data-theme="dense"] .btn{ border-radius:6px; padding:12px; font-size:13px; }
+html[data-theme="dense"] .btn-outline{ background:transparent; }
+html[data-theme="dense"] .btn-danger{ background:#E5675B; color:#0C0F13; }
+html[data-theme="dense"] nav.bottomnav{ border-top:1px solid var(--paper-line); }
+html[data-theme="dense"] nav.bottomnav button span{ font-family:var(--mono); font-size:9px; letter-spacing:.08em; }
+html[data-theme="dense"] nav.bottomnav button.active{ color:#35C28B; }
+html[data-theme="dense"] nav.bottomnav button.active::before{ background:#35C28B; }
+html[data-theme="dense"] .modal-overlay{ background:rgba(0,0,0,.6); }
+html[data-theme="dense"] .modal-sheet{ border-radius:10px 10px 0 0; border-top:1px solid var(--paper-line); box-shadow:none; }
+html[data-theme="dense"] .modal-title{ font-family:var(--sans); font-size:16px; font-weight:600; }
+html[data-theme="dense"] .toggle-switch.on{ background:#35C28B; }
+html[data-theme="dense"] .empty{ font-family:var(--mono); font-style:normal; font-size:11px; border:1px dashed var(--paper-line); border-radius:6px; }
+html[data-theme="dense"] header.topbar .sub{ font-family:var(--mono); font-style:normal; font-size:10px; letter-spacing:.08em; text-transform:uppercase; }
+html[data-theme="dense"] .voice-ok{ color:#08110D; }
+
+/* ---------- 5. Neo-Brutalist / Raw Architectural ---------- */
+html[data-theme="brutal"]{
+  --ink:#F1EEE4; --paper:#FFFFFF; --paper-2:#FFFFFF; --paper-line:#000000; --paper-line-soft:#000000; --rule-red:#E23B2E;
+  --ledger-green:#000000; --ochre:#000000; --ink-brown:#000000; --muted:#4A4A44; --chip:transparent; --chip-sel:transparent;
+  --sub:#4A4A44; --ph:#9C9C92; --field:#FFFFFF; --soft:#000000; --nav-bg:#F1EEE4; --nav-icon:#4A4A44; --on-ink:#000000;
+  --on-accent:#FFFFFF; --btn-bg:#000000; --sel-bg:#FFD60A; --sel-fg:#000000; --sel-bd:#000000; --kp-bg:#FFFFFF;
+  --kp-bd:#000000; --kp-on:#FFD60A; --lock-ring:#000000; --toggle-off:#CFCCC0; --banner-bg:#FFD60A; --scheme:light; --danger-text:#fff;
+}
+html[data-theme="brutal"] .card{ background:#fff; border:2px solid #000; border-radius:0; padding:16px; margin-bottom:14px; box-shadow:4px 4px 0 #000; }
+html[data-theme="brutal"] .view > .card:first-child, html[data-theme="brutal"] .view > .backup-banner + .card{ border-top:2px solid #000; }
+html[data-theme="brutal"] main{ padding-left:16px; padding-right:18px; }
+html[data-theme="brutal"] .tape-amount, html[data-theme="brutal"] #amountInput, html[data-theme="brutal"] .big-amount, html[data-theme="brutal"] #editAmountInput, html[data-theme="brutal"] .balance-row b, html[data-theme="brutal"] .entry-amount{ font-family:var(--sans); font-weight:700; letter-spacing:-0.04em; }
+html[data-theme="brutal"] .tape-amount{ font-size:34px; }
+html[data-theme="brutal"] .section-label, html[data-theme="brutal"] .tape-label, html[data-theme="brutal"] .entry-cat, html[data-theme="brutal"] .day-total, html[data-theme="brutal"] nav.bottomnav button span{ font-family:var(--mono); font-size:10px; letter-spacing:.06em; text-transform:uppercase; font-weight:700; }
+html[data-theme="brutal"] .day-heading{ font-family:var(--sans); font-style:normal; font-weight:700; font-size:18px; letter-spacing:-0.02em; padding:22px 0 8px; text-transform:uppercase; }
+html[data-theme="brutal"] .day-block > .card{ border-top:2px solid #000; padding:0 14px !important; }
+html[data-theme="brutal"] .entry-row{ border-bottom:2px solid #000; }
+html[data-theme="brutal"] .entry-row:last-child{ border-bottom:none; }
+html[data-theme="brutal"] .entry-note{ font-weight:700; }
+html[data-theme="brutal"] .cat-pill, html[data-theme="brutal"] .pay-pill, html[data-theme="brutal"] .date-quick{ border:2px solid #000; border-radius:0; background:#fff; color:#000; font-weight:700; padding:7px 11px; }
+html[data-theme="brutal"] .cat-pill.selected, html[data-theme="brutal"] .pay-pill.selected, html[data-theme="brutal"] .date-quick.selected{ background:#FFD60A; box-shadow:2px 2px 0 #000; }
+html[data-theme="brutal"] #entryDateInput, html[data-theme="brutal"] .date-input, html[data-theme="brutal"] .search-wrap, html[data-theme="brutal"] select{ border:2px solid #000; border-radius:0; background:#fff; font-weight:600; }
+html[data-theme="brutal"] .amount-row, html[data-theme="brutal"] #noteInput, html[data-theme="brutal"] .line-input{ border-bottom:2px solid #000; }
+html[data-theme="brutal"] .btn{ border-radius:0; border:2px solid #000; box-shadow:3px 3px 0 #000; font-weight:700; text-transform:uppercase; letter-spacing:.04em; font-size:13px; }
+html[data-theme="brutal"] .btn-primary{ background:#000; color:#fff; }
+html[data-theme="brutal"] .btn-outline{ background:#fff; color:#000; border:2px solid #000; }
+html[data-theme="brutal"] .btn-danger{ background:#E23B2E; color:#fff; }
+html[data-theme="brutal"] .btn:active{ transform:translate(3px,3px); box-shadow:none; opacity:1; }
+html[data-theme="brutal"] #voiceBtn{ background:#FFD60A; color:#000; border:2px solid #000; }
+html[data-theme="brutal"] nav.bottomnav{ border-top:2px solid #000; }
+html[data-theme="brutal"] nav.bottomnav button.active{ background:#FFD60A; color:#000; }
+html[data-theme="brutal"] nav.bottomnav button.active::before{ display:none; }
+html[data-theme="brutal"] .modal-overlay{ background:rgba(0,0,0,.55); }
+html[data-theme="brutal"] .modal-sheet{ border-radius:0; border:2px solid #000; border-bottom:none; box-shadow:none; }
+html[data-theme="brutal"] .confirm-card{ border-radius:0; border:2px solid #000; box-shadow:6px 6px 0 #000; }
+html[data-theme="brutal"] .modal-title{ font-family:var(--sans); font-weight:700; font-size:22px; letter-spacing:-0.03em; text-transform:uppercase; }
+html[data-theme="brutal"] .backup-banner{ border:2px solid #000; border-radius:0; box-shadow:3px 3px 0 #000; }
+html[data-theme="brutal"] .toggle-switch{ border:2px solid #000; border-radius:0; background:#fff; }
+html[data-theme="brutal"] .toggle-switch::after{ border-radius:0; background:#000; box-shadow:none; }
+html[data-theme="brutal"] .toggle-switch.on{ background:#FFD60A; }
+html[data-theme="brutal"] .toggle-switch.on::after{ background:#000; }
+html[data-theme="brutal"] .theme-card{ border:2px solid #000; border-radius:0; }
+html[data-theme="brutal"] .theme-card.selected{ background:#FFD60A; box-shadow:3px 3px 0 #000; }
+html[data-theme="brutal"] .empty{ font-family:var(--mono); font-style:normal; font-weight:700; font-size:12px; border:2px dashed #000; }
+html[data-theme="brutal"] .copied-toast{ border-radius:0; border:2px solid #000; background:#FFD60A; color:#000; box-shadow:3px 3px 0 #000; }
+html[data-theme="brutal"] header.topbar .sub{ font-family:var(--mono); font-style:normal; font-size:11px; font-weight:700; text-transform:uppercase; }
+html[data-theme="brutal"] .voice-round{ border:2px solid #000; border-radius:0; background:#fff; box-shadow:3px 3px 0 #000; }
+html[data-theme="brutal"] .voice-mic{ background:#E23B2E; color:#fff; }
+html[data-theme="brutal"] .voice-ok{ background:#FFD60A; color:#000; }
+html[data-theme="brutal"] .voice-sheet textarea{ border:2px solid #000; border-radius:0; }

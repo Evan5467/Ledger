@@ -52,7 +52,41 @@ let exportGroupMode = 'day';
 
 /* ---------- Storage ---------- */
 const STORE_KEY = 'ledger_expenses_v1';
-let entries = JSON.parse(LS.getItem(STORE_KEY) || '[]');
+/* Stored data is untrusted: it is checked and cleaned every time the app starts. */
+const CLEAN_CATS = CATEGORIES.map(c=>c.id), CLEAN_PAYS = PAYMENT_MODES.map(p=>p.id);
+function cleanId(v, seen, prefix){
+  let id = String(v==null ? '' : v);
+  if(!/^[\w.\-]{1,64}$/.test(id) || seen.has(id)) id = prefix + Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+  seen.add(id); return id;
+}
+function readList(key){ try{ const v = JSON.parse(LS.getItem(key) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+function sanitizeEntries(list){
+  const seen = new Set(), good = [], bad = [];
+  list.forEach(e=>{
+    const amount = e && typeof e === 'object' ? parseFloat(e.amount) : NaN;
+    const date = e && typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? e.date : null;
+    if(!isFinite(amount) || amount <= 0 || amount > 1e9 || !date){ bad.push(e); return; }
+    const o = {
+      id: cleanId(e.id, seen, 'e'), amount, note: String(e.note == null ? '' : e.note).slice(0,300),
+      category: CLEAN_CATS.includes(e.category) ? e.category : 'other',
+      payment: e.payment == null ? 'upi' : (CLEAN_PAYS.includes(e.payment) ? e.payment : 'other'),
+      date, ts: Number.isFinite(e.ts) ? e.ts : Date.now()
+    };
+    if(e.metroKind === 'fare' || e.metroKind === 'topup') o.metroKind = e.metroKind;
+    if(e.metroCard === 'physical' || e.metroCard === 'virtual') o.metroCard = e.metroCard;
+    good.push(o);
+  });
+  return { good, bad };
+}
+let entries = [];
+{
+  const r = sanitizeEntries(readList(STORE_KEY));
+  entries = r.good;
+  if(r.bad.length){
+    try{ const q = readList('ledger_quarantine_v1').concat(r.bad).slice(-500); LS.setItem('ledger_quarantine_v1', JSON.stringify(q)); LS.setItem(STORE_KEY, JSON.stringify(entries)); }catch(e){}
+    setTimeout(()=>{ try{ showToast(r.bad.length + ' damaged entr' + (r.bad.length===1?'y was':'ies were') + ' set aside'); }catch(e){} }, 900);
+  }
+}
 let selectedCategory = 'food';
 let selectedPayment = 'upi';
 let categoryManuallySet = false;
@@ -178,8 +212,8 @@ noteInput.addEventListener('input', ()=>{
 
 document.getElementById('logBtn').onclick = ()=>{
   const val = parseFloat(amountInput.value);
-  if(!val || val <= 0){
-    errorText.textContent = 'Enter an amount above zero.';
+  if(!val || val <= 0 || val > 1e9){
+    errorText.textContent = val > 1e9 ? 'That amount is too large.' : 'Enter an amount above zero.';
     errorText.style.display='block';
     amountInput.focus();
     return;
@@ -205,17 +239,6 @@ document.getElementById('logBtn').onclick = ()=>{
 };
 
 /* ---------- Voice entry ---------- */
-const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
-const voiceBtn = document.getElementById('voiceBtn');
-const voiceStatus = document.getElementById('voiceStatus');
-let recognition = null;
-let isListening = false;
-
-function showVoiceStatus(text){
-  voiceStatus.textContent = text;
-  voiceStatus.style.display = 'block';
-}
-
 /* "two hundred and fifty" -> "250" so spoken amounts land in the amount field */
 function wordsToDigits(str){
   const U={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19};
@@ -262,6 +285,7 @@ function parseVoiceEntry(transcriptRaw){
     const dInfo = tryParseDate(text);
     if(dInfo){ date = dInfo.date; text = text.replace(dInfo.match, ' '); }
   }
+  const dateGiven = !!date;
   if(!date) date = todayISO();
 
   const amtInfo = tryParseAmount(text);
@@ -270,101 +294,247 @@ function parseVoiceEntry(transcriptRaw){
 
   const payment = guessPayment(text);
 
-  text = text.replace(/\b(rupees?|rs\.?|inr|for|on|of|spent|spend|paid|please|add|entry|expense|an|via|by|using|through)\b/gi, ' ');
+  text = text.replace(/\b(rupees?|rs\.?|inr|for|on|of|spent|spend|paid|please|add|entry|expense|an|via|by|using|through|i|i'm|im|my|me|had|bought|got|just)\b/gi, ' ');
   text = text.replace(/\b(credit card|debit card|credit|debit|cash|upi|gpay|google pay|phonepe|paytm|bhim|card)\b/gi, ' ');
   text = text.replace(/\s{2,}/g, ' ').trim();
   text = text.replace(/^[\-•.,:\s]+|[\-•.,:\s]+$/g, '');
   if(text) text = text.charAt(0).toUpperCase() + text.slice(1);
 
   const category = guessCategory(text);
-  return { date, amount, note: text, category, payment };
+  return { date, dateGiven, amount, note: text, category, payment };
 }
 
-function applyVoiceResult(transcript){
-  const parsed = parseVoiceEntry(transcript);
-  entryDateInput.value = parsed.date;
-  updateDateQuickButtons();
-  if(parsed.amount){ amountInput.value = parsed.amount; }
-  noteInput.value = parsed.note;
-  selectCategory(parsed.category);
-  selectPayment(parsed.payment);
-  renderHome();
+/* ---- split one long spoken sentence into separate expenses ---- */
+const FILLER_RE = /^(spent|paid|pay|add|rs\.?|inr|rupees?|for|on|of|a|an|the|i|₹)$/;
+function stripDate(piece){
+  const d = tryParseDate(' '+piece+' ');
+  return d ? piece.replace(d.match, ' ') : piece;
+}
+function pieceHasAmount(piece){
+  return !!tryParseAmount(stripDate(piece));
+}
+function splitByAmounts(chunk){
+  const toks = chunk.split(' ');
+  const isNum = t=>/^(?:₹|rs\.?|inr)?\d[\d,]*(?:\.\d+)?$/.test(t);
+  const idx = []; toks.forEach((t,i)=>{ if(isNum(t)) idx.push(i); });
+  if(idx.length < 2) return [chunk];
+  const vals = idx.map(i=>parseFloat(toks[i].replace(/[^\d.]/g,'')));
+  const currency = /\b(rupees?|rs\.?|inr)\b|₹/.test(chunk);
+  if(!(vals.every(v=>v>=11) || currency)) return [chunk];   // "2 chai 40" stays one entry
+  const lead = toks.slice(0, idx[0]).filter(w=>!FILLER_RE.test(w));
+  const out = []; let start = 0;
+  if(lead.length === 0){                    // "50 lunch 30 auto"
+    for(let k=1;k<idx.length;k++){ out.push(toks.slice(start, idx[k]).join(' ')); start = idx[k]; }
+    out.push(toks.slice(start).join(' '));
+  } else {                                  // "lunch 50 auto 30"
+    for(let k=0;k<idx.length-1;k++){
+      let end = idx[k]+1;
+      if(/^(rupees?|rs\.?|inr)$/.test(toks[end]||'')) end++;
+      out.push(toks.slice(start, end).join(' ')); start = end;
+    }
+    out.push(toks.slice(start).join(' '));
+  }
+  return out.filter(x=>x.trim());
+}
+function splitSpokenEntries(raw){
+  const t = wordsToDigits(String(raw||'').toLowerCase()).replace(/\s+/g,' ').trim();
+  if(!t) return [];
+  const chunks = t.split(/(?:,(?!\d)|;|\.(?!\d)|\n|\b(?:and then|after that|then|also|next|plus|and)\b)/).map(x=>x.trim()).filter(Boolean);
+  const pieces = [];
+  chunks.forEach(c=> splitByAmounts(c).forEach(p=>pieces.push(p)));
+  const groups = []; let cur = '', curHas = false;
+  pieces.forEach(p=>{
+    const has = pieceHasAmount(p);
+    if(has && curHas){ groups.push(cur); cur = p; curHas = true; }
+    else { cur = (cur ? cur+' ' : '') + p; curHas = curHas || has; }
+  });
+  if(cur) groups.push(cur);
+  let lastDate = null;
+  return groups.slice(0, 30).map(g=>{
+    const p = parseVoiceEntry(g);
+    if(p.dateGiven) lastDate = p.date; else if(lastDate) p.date = lastDate;
+    const metro = p.category === 'metro';
+    return {
+      id: 'v'+(voiceRowSeq++), include: true, date: p.date, note: p.note || '', amount: p.amount || '',
+      category: p.category, payment: p.payment || 'upi',
+      metroKind: metro ? (/top ?up|recharge|reload/.test(g) ? 'topup' : 'fare') : undefined,
+      metroCard: metro ? (/physical/.test(g) ? 'physical' : 'virtual') : undefined
+    };
+  });
+}
+let voiceRowSeq = 1;
 
-  if(parsed.amount){
-    showVoiceStatus(`Heard: "${transcript}" — check the fields below, then tap Log it.`);
-  } else {
-    showVoiceStatus(`Heard: "${transcript}" — couldn't catch an amount, please fill it in.`);
-    amountInput.focus();
+/* ---- the voice sheet ---- */
+const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+const NativeSR = (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.SpeechRecognition) || null;
+const voiceBtn = document.getElementById('voiceBtn');
+const voiceStatus = document.getElementById('voiceStatus');
+const vo = {
+  overlay: document.getElementById('voiceOverlay'), text: document.getElementById('voiceText'), hint: document.getElementById('voiceHint'), mic: document.getElementById('voiceMic'),
+  capture: document.getElementById('voiceCapture'), review: document.getElementById('voiceReview'), list: document.getElementById('voiceRowsCard'), err: document.getElementById('voiceError')
+};
+const V = { open:false, want:false, committed:'', partial:'', rows:[], web:null, wiredNative:false, restarting:false, fails:0 };
+
+function showVoiceStatus(text){ voiceStatus.textContent = text; voiceStatus.style.display = 'block'; }
+function voiceHint(t){ vo.hint.textContent = t; }
+function voiceShowText(){
+  const joined = (V.committed + (V.partial ? (V.committed ? ' ' : '') + V.partial : '')).trim();
+  if(vo.text.value !== joined) vo.text.value = joined;
+  vo.text.scrollTop = vo.text.scrollHeight;
+}
+function voiceSetListening(on){
+  vo.mic.classList.toggle('listening', on);
+  vo.mic.setAttribute('aria-pressed', on ? 'true' : 'false');
+  vo.mic.setAttribute('aria-label', on ? 'Pause listening' : 'Resume listening');
+  if(on) voiceHint('Listening… say everything you want to add, then tap ✓.');
+}
+function voiceCommitPartial(){
+  if(V.partial){ V.committed = (V.committed ? V.committed+' ' : '') + V.partial; V.partial = ''; }
+}
+
+/* engine: installed Android app (phone's own speech service) */
+async function nativeBegin(){
+  if(!V.wiredNative){
+    V.wiredNative = true;
+    NativeSR.addListener('partialResults', ev=>{ if(!V.open) return; V.partial = (ev && ev.matches && ev.matches[0]) || ''; voiceShowText(); });
+    NativeSR.addListener('listeningState', ev=>{
+      if(!V.open || !ev || ev.status !== 'stopped') return;
+      voiceCommitPartial(); voiceShowText();
+      if(V.want && !V.restarting){ V.restarting = true; setTimeout(()=>{ V.restarting = false; if(V.open && V.want) nativeStart(); }, 250); }
+    });
+  }
+  try{
+    const av = await NativeSR.available();
+    if(!av || !av.available){ voiceHint("This phone has no speech service. Enable 'Speech Recognition & Synthesis' (Google) in Settings, or type below."); return false; }
+    let perm = await NativeSR.checkPermissions();
+    if(perm.speechRecognition !== 'granted') perm = await NativeSR.requestPermissions();
+    if(perm.speechRecognition !== 'granted'){ voiceHint('Microphone permission was denied. Allow it in Settings → Apps → Ledger → Permissions, or type below.'); return false; }
+    return true;
+  }catch(e){ voiceHint("Couldn't reach the microphone. Type below instead."); return false; }
+}
+async function nativeStart(){
+  try{
+    await NativeSR.start({ language:'en-IN', maxResults:1, partialResults:true, popup:false });
+    V.fails = 0; voiceSetListening(true);
+  }catch(e){
+    V.fails++;
+    if(V.fails >= 3){ V.want = false; voiceSetListening(false); voiceHint('Listening stopped. Tap the microphone to try again, or type below.'); }
+    else if(V.open && V.want) setTimeout(nativeStart, 400);
   }
 }
 
-const NativeSR = (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform() && Capacitor.Plugins && Capacitor.Plugins.SpeechRecognition) || null;
-if(NativeSR){
-  /* Installed Android app: use the phone's own speech service (the WebView has no browser speech API). */
-  const idleHTML = voiceBtn.innerHTML;
-  const setIdle = ()=>{ isListening = false; voiceBtn.classList.remove('listening'); voiceBtn.innerHTML = idleHTML; };
-  voiceBtn.onclick = async ()=>{
-    if(isListening){ try{ await NativeSR.stop(); }catch(e){} setIdle(); return; }
-    try{
-      const av = await NativeSR.available();
-      if(!av || !av.available){ showVoiceStatus("This phone has no speech recognition service. Install or enable 'Speech Recognition & Synthesis' (Google) in Settings, or type the entry."); return; }
-      let perm = await NativeSR.checkPermissions();
-      if(perm.speechRecognition !== 'granted') perm = await NativeSR.requestPermissions();
-      if(perm.speechRecognition !== 'granted'){ showVoiceStatus("Microphone permission was denied. Open Settings → Apps → Ledger → Permissions → Microphone and allow it."); return; }
-      isListening = true; voiceBtn.classList.add('listening'); voiceBtn.lastChild.textContent = ' Listening… tap to stop';
-      showVoiceStatus('Listening — say something like "50 rupees for lunch today".');
-      const r = await NativeSR.start({ language: 'en-IN', maxResults: 1, partialResults: false, popup: false });
-      setIdle();
-      const t = r && r.matches && r.matches[0];
-      if(t) applyVoiceResult(t); else showVoiceStatus("Didn't catch that — tap Speak an entry and try again.");
-    }catch(err){
-      setIdle();
-      showVoiceStatus("Couldn't use the microphone — check the Microphone permission for Ledger in phone Settings, then try again.");
-    }
+/* engine: browser speech (Chrome / Edge) */
+function webStart(){
+  if(!SpeechRecognitionCtor){ return false; }
+  const r = new SpeechRecognitionCtor();
+  r.lang = 'en-IN'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+  V.web = r;
+  r.onresult = ev=>{
+    let live = '';
+    for(let i=0;i<ev.results.length;i++) live += (live ? ' ' : '') + ev.results[i][0].transcript.trim();
+    V.partial = live; voiceShowText();
   };
-} else if(!SpeechRecognitionCtor){
-  voiceBtn.onclick = ()=>{
-    showVoiceStatus("Voice input isn't supported in this browser — try Chrome on Android, or enter it manually below.");
+  r.onerror = ev=>{
+    if(ev.error === 'not-allowed' || ev.error === 'service-not-allowed'){ V.want = false; voiceSetListening(false); voiceHint('Microphone is blocked. Allow it in the browser site settings, or type below.'); }
+    else if(ev.error === 'no-speech'){ /* keep waiting */ }
+    else if(ev.error === 'audio-capture'){ V.want = false; voiceSetListening(false); voiceHint('No microphone found. Type below instead.'); }
   };
-} else {
-  recognition = new SpeechRecognitionCtor();
-  recognition.lang = 'en-IN';
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-  recognition.continuous = false;
-
-  recognition.onstart = ()=>{
-    isListening = true;
-    voiceBtn.classList.add('listening');
-    voiceBtn.querySelector('svg').outerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15a3 3 0 003-3V6a3 3 0 00-6 0v6a3 3 0 003 3z"/><path d="M19 11a7 7 0 01-14 0M12 18v3"/></svg>';
-    voiceBtn.lastChild.textContent = ' Listening… tap to stop';
-    showVoiceStatus('Listening — say something like "50 rupees for lunch today".');
+  r.onend = ()=>{
+    voiceCommitPartial(); voiceShowText();
+    if(V.open && V.want){ try{ webStart(); }catch(e){ voiceSetListening(false); } }
+    else voiceSetListening(false);
   };
-  recognition.onresult = (event)=>{
-    const transcript = event.results[0][0].transcript;
-    applyVoiceResult(transcript);
-  };
-  recognition.onerror = (event)=>{
-    if(event.error === 'not-allowed' || event.error === 'service-not-allowed'){
-      showVoiceStatus("Microphone access was blocked — allow it in your browser's site settings to use voice entry.");
-    } else if(event.error === 'no-speech'){
-      showVoiceStatus("Didn't catch that — tap Speak an entry and try again.");
-    } else {
-      showVoiceStatus("Something went wrong listening — try again.");
-    }
-  };
-  recognition.onend = ()=>{
-    isListening = false;
-    voiceBtn.classList.remove('listening');
-    voiceBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15a3 3 0 003-3V6a3 3 0 00-6 0v6a3 3 0 003 3z"/><path d="M19 11a7 7 0 01-14 0M12 18v3"/></svg> Speak an entry';
-  };
-
-  voiceBtn.onclick = ()=>{
-    if(isListening){ recognition.stop(); return; }
-    try{ recognition.start(); }
-    catch(err){ showVoiceStatus('Could not start listening — try again.'); }
-  };
+  try{ r.start(); voiceSetListening(true); return true; }catch(e){ return false; }
 }
+
+async function voiceStartListening(){
+  V.want = true;
+  if(NativeSR){ if(await nativeBegin()) await nativeStart(); else { V.want = false; voiceSetListening(false); } return; }
+  if(!webStart()){ V.want = false; voiceSetListening(false); voiceHint("Voice isn't available in this browser. Type or paste what you spent below."); }
+}
+async function voiceStopListening(){
+  V.want = false;
+  try{ if(NativeSR) await NativeSR.stop(); }catch(e){}
+  try{ if(V.web){ V.web.onend = null; V.web.stop(); V.web = null; } }catch(e){}
+  voiceCommitPartial(); voiceSetListening(false);
+}
+function voiceReset(){ V.committed=''; V.partial=''; V.rows=[]; vo.text.value=''; vo.err.style.display='none'; vo.capture.style.display='block'; vo.review.style.display='none'; }
+function voiceOpen(){
+  voiceReset(); V.open = true; vo.overlay.classList.add('show');
+  voiceHint('Starting the microphone…'); voiceStartListening();
+}
+async function voiceClose(){ await voiceStopListening(); V.open = false; vo.overlay.classList.remove('show'); }
+
+vo.mic.onclick = async ()=>{ if(V.want){ await voiceStopListening(); voiceShowText(); voiceHint('Paused. Tap the microphone to keep talking, or ✓ when you are done.'); } else { V.committed = vo.text.value.trim(); V.partial = ''; voiceStartListening(); } };
+vo.text.addEventListener('input', ()=>{ V.committed = vo.text.value.trim(); V.partial = ''; });
+document.getElementById('voiceCancel').onclick = voiceClose;
+document.getElementById('voiceDone').onclick = async ()=>{
+  await voiceStopListening(); voiceShowText();
+  const spoken = vo.text.value.trim();
+  if(!spoken){ voiceHint("Nothing heard yet. Speak, or type what you spent."); return; }
+  const rows = splitSpokenEntries(spoken);
+  if(rows.length === 0){ voiceHint("Couldn't make an entry out of that. Edit the text and tap ✓ again."); return; }
+  if(rows.length === 1){
+    const r = rows[0];
+    await voiceClose();
+    entryDateInput.value = r.date; updateDateQuickButtons();
+    if(r.amount) amountInput.value = r.amount;
+    noteInput.value = r.note; selectCategory(r.category); selectPayment(r.payment); renderHome();
+    if(r.amount) showVoiceStatus(`Heard: "${spoken}". Check the fields below, then tap Log it.`);
+    else { showVoiceStatus(`Heard: "${spoken}". No amount caught — please fill it in.`); amountInput.focus(); }
+    return;
+  }
+  V.rows = rows; renderVoiceRows();
+  vo.capture.style.display = 'none'; vo.review.style.display = 'block';
+};
+document.getElementById('voiceBackBtn').onclick = ()=>{ vo.review.style.display = 'none'; vo.capture.style.display = 'block'; voiceHint('Edit the text if needed, tap the microphone to add more, then ✓.'); };
+
+function renderVoiceRows(){
+  document.getElementById('voiceCount').textContent = `${V.rows.length} entries found. Check each one, then add.`;
+  vo.list.innerHTML = V.rows.map(r=>`
+    <div class="scan-row" data-id="${escapeHTML(r.id)}">
+      <div class="scan-row-top">
+        <input type="checkbox" class="scan-include" aria-label="Include" ${r.include?'checked':''} />
+        <div class="scan-row-fields">
+          <input type="text" class="scan-note" maxlength="200" value="${escapeHTML(r.note)}" placeholder="What was it for?" />
+          <input type="date" class="scan-date" value="${escapeHTML(r.date)}" />
+          <input type="number" class="scan-amount" inputmode="decimal" step="0.01" value="${escapeHTML(String(r.amount))}" placeholder="Amount" />
+          <select class="scan-cat">${CATEGORIES.map(c=>`<option value="${c.id}" ${c.id===r.category?'selected':''}>${c.label}</option>`).join('')}</select>
+          <select class="scan-pay">${PAYMENT_MODES.map(p=>`<option value="${p.id}" ${p.id===r.payment?'selected':''}>${p.label}</option>`).join('')}</select>
+        </div>
+      </div>
+      <button type="button" class="scan-del" data-del="${escapeHTML(r.id)}" aria-label="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>`).join('');
+  vo.list.querySelectorAll('.scan-row').forEach(el=>{
+    const row = V.rows.find(r=>r.id===el.dataset.id); if(!row) return;
+    el.querySelector('.scan-include').onchange = e=>{ row.include = e.target.checked; };
+    el.querySelector('.scan-note').oninput = e=>{ row.note = e.target.value; };
+    el.querySelector('.scan-date').onchange = e=>{ row.date = e.target.value; };
+    el.querySelector('.scan-amount').oninput = e=>{ row.amount = e.target.value; };
+    el.querySelector('.scan-cat').onchange = e=>{ row.category = e.target.value; };
+    el.querySelector('.scan-pay').onchange = e=>{ row.payment = e.target.value; };
+  });
+  vo.list.querySelectorAll('[data-del]').forEach(b=>{ b.onclick = ()=>{ V.rows = V.rows.filter(r=>r.id!==b.dataset.del); if(V.rows.length) renderVoiceRows(); else document.getElementById('voiceBackBtn').click(); }; });
+}
+document.getElementById('voiceAddAll').onclick = async ()=>{
+  const ok = V.rows.filter(r=> r.include && parseFloat(r.amount) > 0 && parseFloat(r.amount) <= 1e9 && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+  if(!ok.length){ vo.err.textContent = 'Tick at least one entry that has an amount.'; vo.err.style.display = 'block'; return; }
+  const stamp = Date.now();
+  ok.forEach((r,i)=>{
+    const metro = r.category === 'metro';
+    entries.unshift({
+      id: 'v'+stamp+'-'+i+'-'+Math.random().toString(36).slice(2,6),
+      amount: parseFloat(r.amount), note: String(r.note||'').trim().slice(0,200),
+      category: r.category, payment: (metro && r.metroKind === 'fare') ? 'other' : r.payment,
+      ...(metro ? { metroCard: r.metroCard || 'virtual', metroKind: r.metroKind || 'topup' } : {}),
+      date: r.date, ts: stamp - i
+    });
+  });
+  const skipped = V.rows.length - ok.length;
+  await voiceClose(); save();
+  showToast(`Added ${ok.length} ${ok.length===1?'entry':'entries'}${skipped?`, ${skipped} skipped`:''}`);
+};
+voiceBtn.onclick = voiceOpen;
 [amountInput, noteInput].forEach(el=>{
   el.addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('logBtn').click(); });
 });
@@ -464,12 +634,12 @@ document.getElementById('editCancelBtn').onclick = closeEditModal;
 document.getElementById('editSaveBtn').onclick = ()=>{
   const amount = parseFloat(editAmountInput.value);
   const date = editDateInput.value;
-  if(!amount || amount<=0){ editErrorText.textContent = 'Enter an amount greater than 0.'; editErrorText.style.display='block'; return; }
+  if(!amount || amount<=0 || amount>1e9){ editErrorText.textContent = 'Enter an amount between 0 and 1,000,000,000.'; editErrorText.style.display='block'; return; }
   if(!date){ editErrorText.textContent = 'Pick a date.'; editErrorText.style.display='block'; return; }
   const entry = entries.find(e=>e.id===editingId);
   if(!entry) { closeEditModal(); return; }
   entry.amount = amount;
-  entry.note = editNoteInput.value.trim();
+  entry.note = editNoteInput.value.trim().slice(0,200);
   entry.date = date;
   entry.category = editSelectedCategory;
   entry.payment = editSelectedPayment;
@@ -588,69 +758,133 @@ function loadOcr(){
     const s = document.createElement('script');
     s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
     s.crossOrigin = 'anonymous'; s.referrerPolicy = 'no-referrer';
-    s.onload = ()=>res(); s.onerror = ()=>{ ocrPromise = null; rej(new Error('Could not load the receipt reader — check your internet connection.')); };
+    s.onload = ()=>res(); s.onerror = ()=>{ ocrPromise = null; rej(new Error('offline')); };
     document.head.appendChild(s);
   });
   return ocrPromise;
 }
 
 /* ---------- Import entries from a JSON backup ---------- */
+/* ---- encrypted backups (passphrase -> AES-256-GCM) ---- */
+const ENC_ITER = 310000;
+const b64e = u8 => { let t = ''; u8.forEach(x=>{ t += String.fromCharCode(x); }); return btoa(t); };
+const b64d = t => Uint8Array.from(atob(t), c=>c.charCodeAt(0));
+async function deriveAesKey(pass, salt, iter){
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name:'PBKDF2', hash:'SHA-256', salt, iterations: iter }, k, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+}
+async function encryptText(text, pass){
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveAesKey(pass, salt, ENC_ITER);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, new TextEncoder().encode(text)));
+  return JSON.stringify({ app:'ledger', enc:1, kdf:'PBKDF2-SHA256', iter:ENC_ITER, salt:b64e(salt), iv:b64e(iv), ct:b64e(ct) });
+}
+async function decryptEnvelope(env, pass){
+  const iter = env.iter|0;
+  if(!(iter >= 100000 && iter <= 1000000) || typeof env.salt !== 'string' || typeof env.iv !== 'string' || typeof env.ct !== 'string') throw new Error('bad');
+  const salt = b64d(env.salt), iv = b64d(env.iv);
+  if(salt.length !== 16 || iv.length !== 12) throw new Error('bad');
+  const key = await deriveAesKey(pass, salt, iter);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name:'AES-GCM', iv }, key, b64d(env.ct)));
+}
+function askPassphrase(title, text, confirmMode){
+  return new Promise(resolve=>{
+    const ov = byId('passOverlay'), i1 = byId('passInput'), i2 = byId('passInput2'), er = byId('passError');
+    byId('passTitle').textContent = title; byId('passText').textContent = text;
+    i1.value = ''; i2.value = ''; er.style.display = 'none'; i2.style.display = confirmMode ? '' : 'none';
+    ov.classList.add('show'); setTimeout(()=>i1.focus(), 50);
+    const done = v=>{ ov.classList.remove('show'); i1.value = ''; i2.value = ''; resolve(v); };
+    byId('passCancel').onclick = ()=>done(null);
+    byId('passOk').onclick = ()=>{
+      const p = i1.value;
+      if(confirmMode){
+        if(p.length < 8){ er.textContent = 'Use at least 8 characters.'; er.style.display = 'block'; return; }
+        if(p !== i2.value){ er.textContent = "The two passphrases don't match."; er.style.display = 'block'; return; }
+      } else if(!p){ er.textContent = 'Enter the passphrase.'; er.style.display = 'block'; return; }
+      done(p);
+    };
+  });
+}
+
+/* ---------- Import / check a backup ---------- */
+function planImport(data){
+  const list = Array.isArray(data) ? data : (data && Array.isArray(data.entries) ? data.entries : (data && Array.isArray(data.income) ? [] : null));
+  if(!list) return { error: "Couldn't find a list of entries in that file." };
+  const incList = data && !Array.isArray(data) && Array.isArray(data.income) ? data.income : [];
+  if(list.length > 20000 || incList.length > 20000) return { error: 'Too many records in one file (limit 20,000 each).' };
+  const dupMap = {}, toAdd = []; let dups = 0, skipped = 0;
+  entries.forEach(e=>{ const k=[e.date,(+e.amount).toFixed(2),e.note||'',e.category,e.payment||'upi'].join('|'); dupMap[k]=(dupMap[k]||0)+1; });
+  list.forEach((item, i)=>{
+    if(!item || typeof item !== 'object'){ skipped++; return; }
+    const amount = parseFloat(item.amount);
+    const date = typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : null;
+    if(!isFinite(amount) || amount <= 0 || amount > 1e9 || !date){ skipped++; return; }
+    const category = VALID_CATS.includes(item.category) ? item.category : guessCategory(item.note||'');
+    const payment = VALID_PAYS.includes(item.payment) ? item.payment : guessPayment(item.note||'');
+    const note = (item.note||'').toString().trim().slice(0,300);
+    const dkey = [date,amount.toFixed(2),note,category,payment].join('|');
+    if(dupMap[dkey] > 0){ dupMap[dkey]--; dups++; return; }
+    toAdd.push({
+      id: 'imp'+Date.now().toString(36)+'-'+i+'-'+Math.random().toString(36).slice(2,6),
+      amount, note, category, payment,
+      ...(category==='metro' ? { metroKind: (item.metroKind==='fare'||item.metroKind==='topup') ? item.metroKind : undefined, metroCard: item.metroCard==='physical' ? 'physical' : 'virtual' } : {}),
+      date, ts: Number.isFinite(item.ts) ? item.ts : Date.now()-i
+    });
+  });
+  const have = {}, incToAdd = []; let incDups = 0, incSkipped = 0;
+  income.forEach(r=>{ const k=[r.date,r.amount.toFixed(2),r.note||'',r.type].join('|'); have[k]=(have[k]||0)+1; });
+  incList.forEach((r,i)=>{
+    const amount = r && typeof r === 'object' ? parseFloat(r.amount) : NaN;
+    const date = r && typeof r.date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : null;
+    if(!isFinite(amount) || amount<=0 || amount>1e9 || !date){ incSkipped++; return; }
+    const type = INCOME_TYPES.some(t=>t.id===r.type) ? r.type : 'other';
+    const note = (r.note||'').toString().trim().slice(0,300);
+    const k = [date,amount.toFixed(2),note,type].join('|');
+    if(have[k] > 0){ have[k]--; incDups++; return; }
+    incToAdd.push({ id:'iimp'+Date.now().toString(36)+'-'+i+'-'+Math.random().toString(36).slice(2,6), amount, note, type, date, ts: Number.isFinite(r.ts) ? r.ts : Date.now()-i });
+  });
+  return { toAdd, dups, skipped, incToAdd, incDups, incSkipped };
+}
+function planText(p){
+  let t = `${p.toAdd.length} new ${p.toAdd.length===1?'entry':'entries'}`;
+  if(p.incToAdd.length) t += ` and ${p.incToAdd.length} income ${p.incToAdd.length===1?'record':'records'}`;
+  if(p.dups || p.incDups) t += `; ${p.dups + p.incDups} already in the app (skipped)`;
+  if(p.skipped || p.incSkipped) t += `; ${p.skipped + p.incSkipped} unreadable (skipped)`;
+  return t;
+}
+async function handleImportFile(file, dry, input){
+  const statusEl = document.getElementById('importStatus');
+  if(!file) return;
+  input.value = '';
+  if(file.size > 5*1024*1024){ statusEl.textContent = 'That file is too large to be a Ledger backup (limit 5 MB).'; return; }
+  const raw = await new Promise(res=>{ const r = new FileReader(); r.onload = ()=>res(String(r.result)); r.onerror = ()=>res(null); r.readAsText(file); });
+  if(raw === null){ statusEl.textContent = "Couldn't read that file."; return; }
+  let data;
+  try{ data = JSON.parse(raw); }catch(err){ statusEl.textContent = "That file isn't a valid Ledger backup — use an unedited backup file."; return; }
+  if(data && data.enc === 1){
+    const pass = await askPassphrase('Encrypted backup', 'Enter the passphrase you chose when you made this backup.', false);
+    if(!pass){ statusEl.textContent = 'Cancelled.'; return; }
+    try{ data = JSON.parse(await decryptEnvelope(data, pass)); }
+    catch(err){ statusEl.textContent = 'Wrong passphrase, or the file is damaged.'; return; }
+  }
+  const plan = planImport(data);
+  if(plan.error){ statusEl.textContent = plan.error; return; }
+  if(dry){ statusEl.textContent = 'This backup is readable: ' + planText(plan) + '. Nothing was changed.'; return; }
+  if(!plan.toAdd.length && !plan.incToAdd.length){ statusEl.textContent = 'Nothing new to import: ' + planText(plan) + '.'; return; }
+  askConfirm('Import this backup?', planText(plan) + '. You can undo this by restoring an earlier backup.', 'Import', ()=>{
+    plan.toAdd.forEach(x=>entries.push(x));
+    plan.incToAdd.forEach(x=>income.push(x));
+    if(plan.incToAdd.length) LS.setItem(INCOME_KEY, JSON.stringify(income));
+    save(); populateExportMonths();
+    statusEl.textContent = 'Imported ' + planText(plan) + '.';
+  });
+}
 const VALID_CATS = CATEGORIES.map(c=>c.id);
 const VALID_PAYS = PAYMENT_MODES.map(p=>p.id);
 document.getElementById('importBtn').onclick = ()=> document.getElementById('importFileInput').click();
-
-document.getElementById('importFileInput').addEventListener('change', e=>{
-  const file = e.target.files[0];
-  const statusEl = document.getElementById('importStatus');
-  if(!file) return;
-  if(file.size > 5*1024*1024){ statusEl.textContent = 'That file is too large to be a Ledger backup (limit 5 MB).'; e.target.value=''; return; }
-  const reader = new FileReader();
-  reader.onload = ev=>{
-    let data;
-    try{ data = JSON.parse(ev.target.result); }
-    catch(err){ statusEl.textContent = "That file isn't valid JSON — check it's an unedited export/backup file."; return; }
-
-    const list = Array.isArray(data) ? data : (Array.isArray(data.entries) ? data.entries : (Array.isArray(data.income) ? [] : null));
-    if(!list){ statusEl.textContent = "Couldn't find a list of entries in that file."; return; }
-    if(list.length > 20000){ statusEl.textContent = 'Too many entries in one file (limit 20,000).'; return; }
-
-    const dupMap = {}; let dups = 0;
-    entries.forEach(e=>{ const k=[e.date,(+e.amount).toFixed(2),e.note||'',e.category,e.payment||'upi'].join('|'); dupMap[k]=(dupMap[k]||0)+1; });
-    let added = 0, skipped = 0;
-    list.forEach((item, i)=>{
-      if(!item || typeof item !== 'object'){ skipped++; return; }
-      const amount = parseFloat(item.amount);
-      const date = typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : null;
-      if(!isFinite(amount) || amount <= 0 || amount > 1e9 || !date){ skipped++; return; }
-      const category = VALID_CATS.includes(item.category) ? item.category : guessCategory(item.note||'');
-      const payment = VALID_PAYS.includes(item.payment) ? item.payment : guessPayment(item.note||'');
-      const dkey = [date,amount.toFixed(2),(item.note||'').toString().trim(),category,payment].join('|');
-      if(dupMap[dkey]>0){ dupMap[dkey]--; dups++; return; }
-      entries.push({
-        id: 'imp'+Date.now()+'-'+i+'-'+Math.random().toString(36).slice(2,5),
-        amount: amount,
-        note: (item.note||'').toString().trim().slice(0,300),
-        category: category,
-        payment: payment,
-        ...(category==='metro' ? { metroKind: (item.metroKind==='fare'||item.metroKind==='topup') ? item.metroKind : undefined, metroCard: item.metroCard==='physical' ? 'physical' : 'virtual' } : {}),
-        date: date,
-        ts: item.ts && typeof item.ts==='number' ? item.ts : Date.now()-i
-      });
-      added++;
-    });
-    const incAdded = importIncomeFrom(data);
-    save();
-    populateExportMonths();
-    let msg = `Imported ${added} ${added===1?'entry':'entries'}`;
-    if(incAdded) msg += ` and ${incAdded} income ${incAdded===1?'record':'records'}`;
-    msg += '.';
-    if(dups) msg += ` Skipped ${dups} already in the app.`;
-    if(skipped) msg += ` Skipped ${skipped} missing an amount or a valid date.`;
-    statusEl.textContent = msg;
-  };
-  reader.readAsText(file);
-  e.target.value = '';
-});
+document.getElementById('importCheckBtn').onclick = ()=> document.getElementById('importCheckInput').click();
+document.getElementById('importFileInput').addEventListener('change', e=> handleImportFile(e.target.files[0], false, e.target));
+document.getElementById('importCheckInput').addEventListener('change', e=> handleImportFile(e.target.files[0], true, e.target));
 
 function buildCSV(p){
   const items = entries.filter(e=>inPeriod(e,p)).sort((a,b)=> a.date.localeCompare(b.date) || a.ts-b.ts);
@@ -693,7 +927,7 @@ function downloadBlob(blob, filename){
   if(window.LedgerNative && LedgerNative.available()){
     return LedgerNative.saveToDevice(blob, filename).then(where=>{ showToast('Saved to '+where); return true; })
       .catch(()=> LedgerNative.saveFile(blob, filename).then(()=>{ showToast('Pick where to save it'); return true; }))
-      .catch(e=>{ alert('Could not save the file: '+(e&&e.message||e)); return false; });
+      .catch(e=>{ alert('Could not save the file. Check that Ledger is allowed to use storage, then try again.'); return false; });
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -705,7 +939,7 @@ function downloadBlob(blob, filename){
 }
 /* Explicit "Share": opens the share sheet in the installed app */
 function shareBlobNative(blob, name){
-  return LedgerNative.saveFile(blob, name).catch(e=>alert('Could not share the file: '+(e&&e.message||e)));
+  return LedgerNative.saveFile(blob, name).catch(e=>alert('Could not share the file. Please try again.'));
 }
 
 
@@ -1026,12 +1260,16 @@ async function handleScanFiles(e){
   if(files.length===0) return;
   document.getElementById('scanResultsWrap').style.display = 'none';
   scanRows = [];
+  let tooBig = 0, ignored = 0;
   for(const file of files){
-    if(!file.type.startsWith('image/')) continue;
+    if(!/^image\/(jpeg|png|webp|heic|heif|gif|bmp)$/.test(file.type)){ ignored++; continue; }
+    if(file.size > 15*1024*1024){ tooBig++; continue; }
+    if(pendingImages.length >= 8){ ignored++; continue; }
     const dataUrl = await readFileAsDataURL(file);
     pendingImages.push({ id:'img'+(pendingImgSeq++), dataUrl });
   }
   renderScanThumbs();
+  if(tooBig || ignored) showToast((tooBig ? tooBig+' image too large (15 MB max). ' : '') + (ignored ? ignored+' skipped (images only, 8 at a time).' : ''));
   e.target.value = '';
 }
 document.getElementById('scanCameraInput').addEventListener('change', handleScanFiles);
@@ -1102,8 +1340,7 @@ document.getElementById('scanExtractBtn').onclick = async ()=>{
       renderScanRows();
     }
   }catch(err){
-    progressText.textContent = 'Something went wrong reading those photos. Try again with clearer shots.';
-    console.error(err);
+    progressText.textContent = (err && err.message === 'offline') ? 'The receipt reader needs an internet connection the first time. Connect and try again.' : 'Something went wrong reading those photos. Try again with clearer shots.';
   }finally{
     document.getElementById('scanExtractBtn').disabled = false;
   }
@@ -1255,7 +1492,12 @@ updateMetroUI();
 /* ---------- Income ---------- */
 const INCOME_KEY = 'ledger_income_v1';
 let income = [];
-try{ income = JSON.parse(LS.getItem(INCOME_KEY) || '[]'); if(!Array.isArray(income)) income=[]; }catch(e){ income=[]; }
+{
+  const seen = new Set();
+  income = readList(INCOME_KEY).filter(r=> r && typeof r==='object' && isFinite(parseFloat(r.amount)) && parseFloat(r.amount)>0 && parseFloat(r.amount)<=1e9 && typeof r.date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date))
+    .map(r=>({ id: cleanId(r.id, seen, 'i'), amount: parseFloat(r.amount), note: String(r.note==null?'':r.note).slice(0,300),
+               type: ['salary','pocket','gift','refund','other'].includes(r.type) ? r.type : 'other', date: r.date, ts: Number.isFinite(r.ts) ? r.ts : Date.now() }));
+}
 const INCOME_TYPES = [
   {id:'salary', label:'Salary'}, {id:'pocket', label:'Pocket money'}, {id:'gift', label:'Gift'},
   {id:'refund', label:'Refund'}, {id:'other', label:'Other'}
@@ -1398,6 +1640,15 @@ function downloadBackup(){
     refreshBackupUI();
   });
 }
+document.getElementById('backupEncBtn').onclick = async ()=>{
+  const pass = await askPassphrase('Encrypt this backup', 'Choose a passphrase (8+ characters). You will need it to restore. It cannot be recovered if you forget it.', true);
+  if(!pass) return;
+  try{
+    const txt = await encryptText(JSON.stringify({ app:'ledger', version:2, exportedAt:new Date().toISOString(), entries, income }), pass);
+    const ok = await downloadBlob(new Blob([txt], {type:'application/octet-stream'}), `ledger-backup-${todayISO()}.lbk`);
+    if(ok){ try{ LS.setItem(BACKUP_KEY, String(Date.now())); }catch(e){} refreshBackupUI(); }
+  }catch(e){ alert('Could not create the encrypted backup. Please try again.'); }
+};
 function refreshBackupUI(){
   let last = 0, snooze = 0;
   try{ last = +LS.getItem(BACKUP_KEY)||0; snooze = +LS.getItem(SNOOZE_KEY)||0; }catch(e){}
@@ -1416,7 +1667,17 @@ const hasCrypto = !!(window.crypto && crypto.subtle);
 function getLock(){ try{ return JSON.parse(LS.getItem(LOCK_KEY)||'null') || {enabled:false}; }catch(e){ return {enabled:false}; } }
 function setLock(o){ LS.setItem(LOCK_KEY, JSON.stringify(o)); }
 const hex = buf => [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
-async function hashCode(method, salt, code){ return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt+':'+method+':'+code))); }
+const KDF_ITER = 210000;
+async function hashCode(method, salt, code, kdf){
+  const enc = new TextEncoder();
+  if(kdf === 'pbkdf2'){
+    const key = await crypto.subtle.importKey('raw', enc.encode(method+':'+code), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-256', salt: enc.encode(salt), iterations: KDF_ITER }, key, 256));
+  }
+  return hex(await crypto.subtle.digest('SHA-256', enc.encode(salt+':'+method+':'+code)));   // older locks; upgraded on next unlock
+}
+function safeEqual(a, b){ if(typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let d = 0; for(let i=0;i<a.length;i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+const WEAK_PINS = new Set(['0000','1111','2222','3333','4444','5555','6666','7777','8888','9999','1234','4321','1212','2580','0852','1004','2000','1122','6969','1010','0123','9876']);
 function randSalt(){ return hex(crypto.getRandomValues(new Uint8Array(16))); }
 
 function makePinPad(dotsEl, padEl, onDone){
@@ -1499,10 +1760,13 @@ async function attempt(code){
   const cfg = getLock();
   const wait = Math.ceil(((cfg.lockUntil||0) - Date.now())/1000);
   if(wait>0){ lockErr(`Too many tries — wait ${wait}s`); lockPin.reset(); lockPat.reset(); return; }
-  const h = await hashCode(cfg.method, cfg.salt, code);
-  if(h === cfg.hash){ unlockOk(); return; }
+  const h = await hashCode(cfg.method, cfg.salt, code, cfg.kdf);
+  if(safeEqual(h, cfg.hash)){
+    if(cfg.kdf !== 'pbkdf2'){ try{ cfg.salt = randSalt(); cfg.hash = await hashCode(cfg.method, cfg.salt, code, 'pbkdf2'); cfg.kdf = 'pbkdf2'; setLock(cfg); }catch(e){} }
+    unlockOk(); return;
+  }
   cfg.fails = (cfg.fails||0)+1;
-  if(cfg.fails>=5) cfg.lockUntil = Date.now() + 30000*Math.min(8, cfg.fails-4);
+  if(cfg.fails>=5) cfg.lockUntil = Date.now() + 30000*Math.pow(2, Math.min(5, cfg.fails-5));
   setLock(cfg);
   lockErr(cfg.fails>=5 ? 'Too many tries — wait a bit' : (cfg.method==='pin' ? 'Wrong PIN' : 'Wrong pattern'));
   lockPin.shake(); lockPin.reset(); lockPat.shake();
@@ -1578,6 +1842,9 @@ function openSetup(after){
   byId('lockSetupOverlay').classList.add('show');
 }
 async function setupSubmit(val){
+  if(setupStage===0 && setupMethod==='pin' && WEAK_PINS.has(val)){
+    setupPin.shake(); setupPin.reset(); setupErr('That PIN is too easy to guess. Pick another.'); return;
+  }
   if(setupStage===0){
     setupFirst = val; setupStage = 1; setupErr('');
     byId('setupHint').textContent = 'Enter it again to confirm';
@@ -1589,7 +1856,7 @@ async function setupSubmit(val){
     return;
   }
   const old = getLock(), salt = randSalt();
-  setLock({ enabled:true, method:setupMethod, salt, hash: await hashCode(setupMethod, salt, val),
+  setLock({ enabled:true, method:setupMethod, salt, kdf:'pbkdf2', hash: await hashCode(setupMethod, salt, val, 'pbkdf2'),
             bio: !!(old.enabled && old.bio), credId: old.credId, fails:0, lockUntil:0 });
   byId('lockSetupOverlay').classList.remove('show');
   refreshSettings(); showToast('App lock is on');
@@ -2008,7 +2275,7 @@ async function makeExport(){
     if(expFormat==='text'){ const t = buildTextExport(p); return { blob:new Blob([t],{type:'text/plain;charset=utf-8;'}), name:base+'.txt', text:t, p }; }
     const canvas = drawReceipt(p);
     return { blob: await canvasToBlob(canvas), name:base+'.png', p };
-  }catch(e){ return expFail('Could not create the '+f.label+': '+(e && e.message ? e.message : e)); }
+  }catch(e){ return expFail('Could not create the '+f.label+'. Please try again.'); }
 }
 
 byId('expDownloadBtn').onclick = async ()=>{
@@ -2072,7 +2339,7 @@ function refreshStorageInfo(){
   if(i.backend==='file') t = `Saved as a real file on this device: ${i.where}. Every change is written straight away, and the previous version is kept as a spare copy.`;
   else if(i.backend==='indexeddb') t = `Saved in this app's own on-device database, not in the page's web storage. ` + (i.persistent ? "Your browser has marked it as persistent, so it won't be cleared when space runs low." : "Your browser hasn't promised to keep it, so download a backup now and then.") + ` A website can't write files to your phone by itself; the installed Android app saves to a real file (see the README).`;
   else t = "This browser blocked the on-device database, so data is in basic browser storage. Download backups regularly.";
-  if(i.lastError) t += ' Last problem: ' + i.lastError;
+  if(i.lastError) t += ' A storage problem was detected — make a backup now.';
   el.textContent = t;
 }
 byId('settingsBtn').addEventListener('click', refreshStorageInfo);

@@ -1,7 +1,7 @@
 /* Ledger service worker: works offline by keeping a copy of the app.
    Network first (so updates arrive as soon as you're online), cached copy when offline. */
 const CACHE = 'ledger-shell-v3';
-const SHELL = ['./', 'index.html', 'storage.js', 'themes.js', 'themes.css', 'designs.css', 'fonts.css', 'fonts/inter-Regular.woff', 'fonts/inter-Medium.woff', 'fonts/inter-SemiBold.woff', 'fonts/lora.woff', 'fonts/lora-italic.woff', 'boot.js', 'app.js', 'manifest.json',
+const SHELL = ['./', 'index.html', 'storage.js', 'themes.js', 'themes.css', 'designs.css', 'fonts.css', 'fonts/inter-Regular.woff', 'fonts/inter-Medium.woff', 'fonts/inter-SemiBold.woff', 'fonts/lora.woff', 'fonts/lora-italic.woff', 'fonts/mono-Regular.woff', 'fonts/mono-Bold.woff', 'boot.js', 'app.js', 'manifest.json',
   'pdf-lib.min.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

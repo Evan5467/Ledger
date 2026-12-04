@@ -4,3 +4,5 @@
 @font-face{ font-family:'Inter'; font-weight:600 700; font-style:normal; font-display:swap; src:url(fonts/inter-SemiBold.woff) format('woff'); }
 @font-face{ font-family:'Lora'; font-weight:400 700; font-style:normal; font-display:swap; src:url(fonts/lora.woff) format('woff'); }
 @font-face{ font-family:'Lora'; font-weight:400 700; font-style:italic; font-display:swap; src:url(fonts/lora-italic.woff) format('woff'); }
+@font-face{ font-family:'LedgerMono'; font-weight:400 500; font-style:normal; font-display:swap; src:url(fonts/mono-Regular.woff) format('woff'); }
+@font-face{ font-family:'LedgerMono'; font-weight:600 700; font-style:normal; font-display:swap; src:url(fonts/mono-Bold.woff) format('woff'); }
