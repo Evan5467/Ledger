@@ -373,7 +373,8 @@ const vo = {
   overlay: document.getElementById('voiceOverlay'), text: document.getElementById('voiceText'), hint: document.getElementById('voiceHint'), mic: document.getElementById('voiceMic'),
   capture: document.getElementById('voiceCapture'), review: document.getElementById('voiceReview'), list: document.getElementById('voiceRowsCard'), err: document.getElementById('voiceError')
 };
-const V = { open:false, want:false, committed:'', partial:'', rows:[], web:null, wiredNative:false, restarting:false, fails:0 };
+const V = { open:false, want:false, committed:'', partial:'', rows:[], web:null, wiredNative:false, restarting:false, fails:0, gotSpeech:false, empty:0, pushed:false };
+const IDLE_HINT = "Didn't hear anything. Tap the microphone to try again, or ✕ to cancel.";
 
 function showVoiceStatus(text){ voiceStatus.textContent = text; voiceStatus.style.display = 'block'; }
 function voiceHint(t){ vo.hint.textContent = t; }
@@ -396,11 +397,14 @@ function voiceCommitPartial(){
 async function nativeBegin(){
   if(!V.wiredNative){
     V.wiredNative = true;
-    NativeSR.addListener('partialResults', ev=>{ if(!V.open) return; V.partial = (ev && ev.matches && ev.matches[0]) || ''; voiceShowText(); });
+    NativeSR.addListener('partialResults', ev=>{ if(!V.open) return; V.partial = (ev && ev.matches && ev.matches[0]) || ''; if(V.partial){ V.gotSpeech = true; V.empty = 0; } voiceShowText(); });
     NativeSR.addListener('listeningState', ev=>{
       if(!V.open || !ev || ev.status !== 'stopped') return;
       voiceCommitPartial(); voiceShowText();
-      if(V.want && !V.restarting){ V.restarting = true; setTimeout(()=>{ V.restarting = false; if(V.open && V.want) nativeStart(); }, 250); }
+      if(!V.gotSpeech) V.empty++;
+      V.gotSpeech = false;
+      if(V.empty >= 2){ V.want = false; voiceSetListening(false); voiceHint(IDLE_HINT); return; }   /* silence: stop instead of restarting forever */
+      if(V.want && !V.restarting){ V.restarting = true; setTimeout(()=>{ V.restarting = false; if(V.open && V.want) nativeStart(); }, 250 + V.empty*600); }
     });
   }
   try{
@@ -432,7 +436,7 @@ function webStart(){
   r.onresult = ev=>{
     let live = '';
     for(let i=0;i<ev.results.length;i++) live += (live ? ' ' : '') + ev.results[i][0].transcript.trim();
-    V.partial = live; voiceShowText();
+    V.partial = live; if(live){ V.gotSpeech = true; V.empty = 0; } voiceShowText();
   };
   r.onerror = ev=>{
     if(ev.error === 'not-allowed' || ev.error === 'service-not-allowed'){ V.want = false; voiceSetListening(false); voiceHint('Microphone is blocked. Allow it in the browser site settings, or type below.'); }
@@ -441,14 +445,17 @@ function webStart(){
   };
   r.onend = ()=>{
     voiceCommitPartial(); voiceShowText();
-    if(V.open && V.want){ try{ webStart(); }catch(e){ voiceSetListening(false); } }
+    if(!V.gotSpeech) V.empty++;
+    V.gotSpeech = false;
+    if(V.open && V.want && V.empty >= 2){ V.want = false; voiceSetListening(false); voiceHint(IDLE_HINT); }
+    else if(V.open && V.want){ try{ webStart(); }catch(e){ voiceSetListening(false); } }
     else voiceSetListening(false);
   };
   try{ r.start(); voiceSetListening(true); return true; }catch(e){ return false; }
 }
 
 async function voiceStartListening(){
-  V.want = true;
+  V.want = true; V.empty = 0; V.gotSpeech = false;
   if(NativeSR){ if(await nativeBegin()) await nativeStart(); else { V.want = false; voiceSetListening(false); } return; }
   if(!webStart()){ V.want = false; voiceSetListening(false); voiceHint("Voice isn't available in this browser. Type or paste what you spent below."); }
 }
@@ -461,19 +468,24 @@ async function voiceStopListening(){
 function voiceReset(){ V.committed=''; V.partial=''; V.rows=[]; vo.text.value=''; vo.err.style.display='none'; vo.capture.style.display='block'; vo.review.style.display='none'; }
 function voiceOpen(){
   voiceReset(); V.open = true; vo.overlay.classList.add('show');
+  try{ history.pushState({ledgerVoice:1}, ''); V.pushed = true; }catch(e){ V.pushed = false; }
   voiceHint('Starting the microphone…'); voiceStartListening();
 }
-function voiceClose(){
+function voiceClose(fromBack){
   /* close the sheet first so Cancel always works, even if the speech engine is slow to stop */
   V.open = false; V.want = false; vo.overlay.classList.remove('show');
+  if(V.pushed){ V.pushed = false; if(fromBack !== true){ try{ history.back(); }catch(e){} } }
   return Promise.race([ voiceStopListening().catch(()=>{}), new Promise(r=>setTimeout(r, 1200)) ]);
 }
 vo.overlay.addEventListener('click', e=>{ if(e.target === vo.overlay) voiceClose(); });
+vo.overlay.addEventListener('touchend', e=>{ if(e.target === vo.overlay){ e.preventDefault(); voiceClose(); } }, {passive:false});
 document.addEventListener('keydown', e=>{ if(e.key === 'Escape' && V.open) voiceClose(); });
 
 vo.mic.onclick = async ()=>{ if(V.want){ await voiceStopListening(); voiceShowText(); voiceHint('Paused. Tap the microphone to keep talking, or ✓ when you are done.'); } else { V.committed = vo.text.value.trim(); V.partial = ''; voiceStartListening(); } };
 vo.text.addEventListener('input', ()=>{ V.committed = vo.text.value.trim(); V.partial = ''; });
-document.getElementById('voiceCancel').onclick = voiceClose;
+document.getElementById('voiceCancel').onclick = ()=>{ voiceClose(); };
+/* the phone's Back button closes the sheet instead of leaving the app */
+window.addEventListener('popstate', ()=>{ if(V.open) voiceClose(true); });
 document.getElementById('voiceDone').onclick = async ()=>{
   await voiceStopListening(); voiceShowText();
   const spoken = vo.text.value.trim();
@@ -1411,6 +1423,7 @@ function addDays(iso,n){ const d=dateOf(iso); d.setDate(d.getDate()+n); return i
 function daysBetween(a,b){ return Math.round((dateOf(b)-dateOf(a))/86400000); }
 function fmtLong(iso){ return dateOf(iso).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'}); }
 function fmtShort(iso){ return dateOf(iso).toLocaleDateString('en-GB',{day:'numeric',month:'short'}); }
+const APP_VERSION = '2026-12-06';
 let toastTimer = null;
 function showToast(msg){
   const t = byId('toast'); t.textContent = msg; t.classList.add('show');
@@ -1990,21 +2003,4 @@ function getPeriod(){
   return {kind:rptKind, from, to, label, prev};
 }
 
-/* standard PDF fonts can't draw ₹ or non-Latin text, so those are swapped for safe characters */
-function san(s){
-  return String(s==null?'':s).replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-')
-    .replace(/₹/g,'Rs.').replace(/[^\x20-\x7E\xA0-\xFF]/g,'?');
-}
-
-async function buildReportPDF(p, withIncome){
-  const {PDFDocument, StandardFonts, rgb} = PDFLib;
-  const pdf = await PDFDocument.create();
-  const F = await pdf.embedFont(StandardFonts.Helvetica);
-  const B = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const C = { ink:rgb(.106,.141,.188), paper:rgb(.953,.918,.851), line:rgb(.847,.788,.675), soft:rgb(.918,.875,.773),
-              ochre:rgb(.725,.525,.235), green:rgb(.2,.333,.231), red:rgb(.702,.227,.196), muted:rgb(.541,.478,.341), text:rgb(.169,.129,.094) };
-  const W = 595.28, H = 841.89, M = 40, CW = W-2*M;
-  const pages = []; let page, y;
-  const newPage = ()=>{ page = pdf.addPage([W,H]); pages.push(page); y = H-M; };
-  const ensure = h => { if(y-h < M+18) newPage(); };
-  const fit = (s,font,size,maxW)=>{ if(font.widthOfTextAtSize(s,size)<=maxW) return s; while(s.length>1 && font.widthOfTextAtSize(s+'...',size)>maxW) s=s.slice(0,-1); return
+/* standard P
