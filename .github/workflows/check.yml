@@ -20,6 +20,13 @@ jobs:
           if grep -nE '<script(\s[^>]*)?>' www/index.html | grep -v 'src='; then echo "::error::inline <script> found"; exit 1; fi
           if grep -nEi '\son[a-z]+\s*=\s*["'"'"']' www/index.html; then echo "::error::inline event handler found"; exit 1; fi
           if grep -nE '\beval\(|new Function\(' www/*.js | grep -v pdf-lib; then echo "::error::eval found"; exit 1; fi
+      - name: Every element app.js looks up exists in index.html
+        run: |
+          node -e "
+          const fs=require('fs');const js=fs.readFileSync('www/app.js','utf8'),h=fs.readFileSync('www/index.html','utf8');
+          const ids=[...new Set([...js.matchAll(/(?:getElementById|byId)\\('([A-Za-z0-9_]+)'\\)/g)].map(m=>m[1]))];
+          const miss=ids.filter(i=>!h.includes('id=\\\"'+i+'\\\"'));
+          if(miss.length){console.log('::error::missing ids: '+miss.join(', '));process.exit(1)}console.log('ids OK',ids.length)"
       - name: No console output or source maps in production files
         run: |
           if grep -nE '\bconsole\.(log|error|warn|debug)\(' www/app.js www/storage.js www/boot.js www/themes.js; then echo "::error::console output found"; exit 1; fi
